@@ -1,0 +1,24 @@
+# Firmware, dumps, and customer data must remain local.
+firmware/
+dumps/
+backups/
+*.bin
+*.s19
+*.srec
+*.hex
+*.elf
+*.map
+*.log
+# Vendor runtimes, redistributable packages and drivers must not be committed.
+vendor/
+runtime/
+drivers/
+*.dll
+*.exe
+*.msi
+*.sys
+*.inf
+# Local test outputs
+outputs/
+*.json
+!.github/**/*
