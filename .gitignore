@@ -22,3 +22,10 @@ drivers/
 outputs/
 *.json
 !.github/**/*
+*.s28
+*.s37
+*.mot
+*.uf2
+*.lic
+license.dat
+local/

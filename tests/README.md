@@ -1,16 +1,18 @@
-# Offline smoke-test checklist
+# Offline tests
 
-No physical target, USB driver or vendor application is required to test the host inventory script.
-
-Run from the repository root on Windows PowerShell 5.1 or PowerShell 7:
+Run in Windows PowerShell 5.1 or PowerShell 7 from the repository root:
 
 ```powershell
-powershell -NoProfile -File .\tools\Inspect-Host.ps1
+powershell -NoProfile -File .\tests\Test-OfflineBoundary.ps1
+powershell -NoProfile -File .\tests\Test-Core.ps1
+```
+
+Tests use synthetic files and simulated security samples. Windows additionally exercises the OS-only inventory with a synthetic debugger directory; no MCU or programmer is needed. No vendor code is loaded or executed.
+
+For a physical USB-only smoke test, disconnect the target, plug in the Multilink and run:
+
+```powershell
 powershell -NoProfile -File .\tools\Inspect-Host.ps1 -Json
 ```
 
-Verify that output states `TargetContacted: false` and `TargetModified: false`, that PnP names/IDs (if present) correspond to the installed probe, and that CodeWarrior folders are reported as **candidates**, not proof of MCU support. The script must not launch a debugger, reset any device, flash a chip, or install drivers.
-
-Do not publish JSON output containing your PC name or full PnP device IDs without reviewing it. The diagnostic code has not yet been run on a Windows host through this repository.
-
-Next: add mock-based Pester tests and test on a real Windows host. BDM operations must remain gated until a disposable test target and exact adapter header are validated.
+Inspect the listed candidate, error code, driver service and presence; no probe-open attempt is made. Review JSON for private PC name/device identifiers before sharing. See [backend qualification](../docs/PEMICRO-BACKEND.md) for subsequent hardware gates. GUI module self-test does not exercise WinForms rendering or interactive controls.

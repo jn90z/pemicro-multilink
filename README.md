@@ -1,6 +1,6 @@
 # P&E Multilink + MC9S08QG8
 
-A documentation-first, **firmware-preserving** investigation of using an existing P&E USB Multilink to communicate with the NXP/Freescale **MC9S08QG8** through background debug mode (BDM). The repository will explore supported CodeWarrior debugger workflows and independently licensed open-source options. This project is **not** a working programmer yet.
+An experimental Windows **firmware-preserving** utility and investigation of using an existing P&E USB Multilink to communicate with the NXP/Freescale **MC9S08QG8** through background debug mode (BDM). The repository will explore supported CodeWarrior debugger workflows and independently licensed open-source options. This project is **not** a working programmer yet.
 
 > [!CAUTION]
 > Do not connect an irreplaceable programmed MCU until the debugger's connection scripts and settings have been inspected. **Do not mass erase, unsecure, auto-download/program firmware, or initialize flash.** The normal unsecured-chip recovery procedure may erase all flash. The project deliberately provides **no erase/program command** at this stage.
@@ -15,21 +15,40 @@ A documentation-first, **firmware-preserving** investigation of using an existin
 6. If useful, build a small Windows launcher and diagnostics frontend that wraps a legally installed vendor debugger; document all dependencies.
 7. Compare against open-source USBDM-based approaches without confusing USBDM's USB protocol with P&E Multilink's proprietary USB protocol.
 
+## Current status and quick start
+
+The offline application is implemented; **live BDM is not implemented**. It includes a PowerShell WinForms GUI, host/device and local vendor runtime inventory, complete QG8 image validation, SHA-256 and byte-by-byte comparison. A separated pure security classifier and preservation policy are exercised using synthetic tests; they have no target connection. [Windows CI](https://github.com/jn90z/pemicro-multilink/actions) runs both PowerShell versions.
+
+From the repository root on Windows, with target disconnected:
+
+```powershell
+powershell -NoProfile -STA -File .\gui\PEMicro-Multilink.ps1
+powershell -NoProfile -File .\tools\Inspect-Host.ps1 -Json
+powershell -NoProfile -File .\tools\Inspect-Runtime.ps1 -SourceDirectory 'C:\Path\To\CodeWarrior'
+```
+
+The GUI never launches vendor executables or opens the probe. The first usable target workflow is gated on exact Multilink hardware and a qualified debugger path. No admin rights are normally needed for the inventory itself. If execution is blocked by workplace policy, use the approved IT procedure.
+
+See [reuse audit](docs/REUSE-AUDIT.md), [backend qualification](docs/PEMICRO-BACKEND.md), and [tests](tests/README.md).
+
 ## Current milestones
 
 - [x] Initialize repository and document project constraints.
 - [ ] Confirm exact Multilink model/revision and HCS08 BDM header orientation from its manual.
-- [ ] Verify **MC9S08QG8CDTE package pinout** from official NXP device documentation before wiring.
+- [x] Verify MCU TSSOP-16 signal numbers from NXP datasheet (actual part orientation/fixture still to verify).
 - [ ] Build a powered breakout or TSSOP-16 test socket with a close 100 nF VDD/VSS bypass capacitor.
 - [ ] Verify the chosen supply voltage, MCU absolute maximum ratings and Multilink target-voltage compatibility.
-- [ ] Detect P&E programmer and installed driver on Windows **without modifying target hardware**.
+- [x] Implement OS-only P&E USB candidate and runtime inspection (physical probe check still pending).
+- [x] Extract reusable Pi logic at pinned commit with separate offline P&E backend.
+- [x] Add GUI, synthetic regression suite and Windows CI configuration.
+- [ ] Verify real Multilink enumeration and installed driver on user workstation.
 - [ ] Test target connection using an expendable programmed device.
 - [ ] Verify debugger scripts have no automatic erase, unsecure or download actions.
 - [ ] Validate read-only device identification and security detection.
 - [ ] Validate RAM/register reads on test firmware.
 - [ ] Validate flash read/export from an **unsecured** test MCU and compare checksums.
 - [ ] Document supported CodeWarrior versions, any required installed drivers, and licensing boundaries.
-- [ ] Optional: add automated tests and a read-only diagnostic GUI.
+- [ ] Implement and qualify a real read-only P&E backend after debugger/API validation.
 - [ ] Optional, separate stage: explicit opt-in programming of replaceable blank devices.
 
 ## Minimal bare-chip test setup
@@ -40,10 +59,10 @@ Signals to verify from the **specific MCU package pinout and specific Multilink 
 
 | MCU signal | Purpose |
 | --- | --- |
-| VDD | Regulated target supply and voltage reference for the debugger |
-| VSS | Target ground, tied to debugger ground |
-| BKGD/MS | HCS08 background debug serial signal |
-| RESET | Reset control for dependable debug entry |
+| VDD (pin 3) | Regulated target supply and voltage reference for the debugger |
+| VSS (pin 4) | Target ground, tied to debugger ground |
+| BKGD/MS (pin 2) | HCS08 background debug serial signal |
+| RESET (pin 1) | Alternate reset function; cannot enter BDM special mode by itself on QG8 |
 
 **Do not rely on an unverified wiring drawing.** Check pin 1 orientation of the package and the keyed debug connector. No 12 V should ever be applied directly to the bare MCU. Other I/O can remain unconnected for an initial basic BDM experiment, subject to the datasheet.
 
@@ -79,4 +98,4 @@ Record exact build/version numbers and any dialogs observed before claiming a fe
 
 ## License
 
-No license selected yet. The repository currently contains original documentation only. Any future code should use a deliberate open-source license after reviewing external dependencies; vendor binaries must not be committed.
+GPL-2.0-or-later for original and adapted components, matching the USBDM-Pi modernization grant. See [LICENSE.md](LICENSE.md) and [reuse audit](docs/REUSE-AUDIT.md). No proprietary runtime or inherited firmware copied.

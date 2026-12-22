@@ -1,94 +1,86 @@
-#requires -Version 5.1
+#Requires -Version 5.1
+# SPDX-License-Identifier: GPL-2.0-or-later
 <#
 .SYNOPSIS
-    Offline P&E Multilink / CodeWarrior host inventory.
+Offline P&E Multilink / CodeWarrior host inventory.
 .DESCRIPTION
-    Inspects currently installed PnP devices and commonly used CodeWarrior install locations.
-    Does not open a target debug session, connect to a debugger, execute an external program,
-    install a driver, or modify target flash. No administrator rights should be required for
-    the basic inspection; the output depends on normal Windows user permissions.
-.EXAMPLE
-    powershell -NoProfile -File .\tools\Inspect-Host.ps1
-.EXAMPLE
-    powershell -NoProfile -File .\tools\Inspect-Host.ps1 -Json
+No target I/O, debugger launch, driver installation or hardware changes.
+Listed devices and runtime locations are candidates only, not qualified probes.
 #>
 [CmdletBinding()]
-param([switch]$Json)
-
+param([switch]$Json,[string[]]$AdditionalRoot=@())
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function Get-HostInventory {
-    $deviceInfo = @()
+$issues = New-Object 'System.Collections.Generic.List[string]'
+$devices = @()
+try {
+    $devices = @(Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction Stop | ForEach-Object {
+        $d = $_
+        $name = [string]$d.Name
+        $maker = [string]$d.Manufacturer
+        $id = [string]$d.PNPDeviceID
+        $hardware = (@($d.HardwareID) -join ' ')
+        # P&E VID 1357 is a candidate match, not proof of model/HCS08 support.
+        # Exclude known USBDM/Pico identities; never send its USB requests.
+        if ("$id $hardware $name $maker" -notmatch '(?i)USBDM|VID_16D0' -and
+            ("$id $hardware" -match '(?i)VID_1357' -or "$name $maker" -match '(?i)P&E Micro|PEMicro|Multilink')) {
+            [pscustomobject]@{
+                Name=$name; Manufacturer=$maker; PnpDeviceId=$id
+                Status=[string]$d.Status; Service=[string]$d.Service
+                ConfigManagerErrorCode=$d.ConfigManagerErrorCode
+                Present=$d.Present
+                Qualification='Candidate only'
+            }
+        }
+    })
+} catch { $issues.Add('PnP inventory failed: '+$_.Exception.Message) }
+
+# Search immediate vendor directories and their immediate children, not the
+# entire drive. Portable copies may be supplied as explicit additional roots.
+$roots = @()
+foreach ($base in @($env:ProgramFiles,[Environment]::GetEnvironmentVariable('ProgramFiles(x86)'),'C:\Freescale','C:\NXP')) {
+    if (!$base -or !(Test-Path -LiteralPath $base -PathType Container)) { continue }
+    if ((Split-Path -Leaf $base) -match '(?i)Freescale|NXP') {$roots += $base}
     try {
-        $devices = @(Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction Stop)
-        foreach ($device in $devices) {
-            $displayName = [string]$device.Name
-            $hardwareIdText = (@($device.HardwareID) -join ' ')
-            if ($displayName -match '(?i)P&E|PEMicro|Multilink|USB.BDM|USBDM' -or
-                $hardwareIdText -match '(?i)P&E|PEMicro|Multilink|USBDM') {
-                $deviceInfo += [pscustomobject]@{
-                    Name = $displayName
-                    Manufacturer = [string]$device.Manufacturer
-                    PnpDeviceId = [string]$device.PNPDeviceID
-                    Status = [string]$device.Status
+        $roots += @(Get-ChildItem -LiteralPath $base -Directory | Where-Object {$_.Name -match '(?i)CodeWarrior|Freescale|NXP|PEmicro|P&E'} | ForEach-Object FullName)
+    } catch { $issues.Add('Install discovery failed: '+$_.Exception.Message) }
+}
+$roots += @($AdditionalRoot)
+$locations = @()
+foreach ($root in @($roots | Select-Object -Unique)) {
+    if (!$root -or !(Test-Path -LiteralPath $root -PathType Container)) {continue}
+    try {
+        $root=(Resolve-Path -LiteralPath $root).ProviderPath
+        $scan=@($root)+@(Get-ChildItem -LiteralPath $root -Directory | ForEach-Object FullName)
+        foreach ($dir in $scan) {
+            foreach ($relative in @('HIWAVE.exe','Prog\HIWAVE.exe','bin\IDE.exe','eclipse.exe','cwide.exe','eclipse\cwide.exe','eclipse\eclipse.exe')) {
+                $candidate=Join-Path $dir $relative
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                    $item=Get-Item -LiteralPath $candidate
+                    $locations += [pscustomobject]@{Path=$item.FullName;FileVersion=$item.VersionInfo.FileVersion;Note='Candidate only; HCS08 support not verified'}
                 }
             }
         }
-    } catch {
-        Write-Warning ('Cannot enumerate PnP devices: ' + $_.Exception.Message)
-    }
-
-    $roots = @(
-        $env:ProgramFiles,
-        ${env:ProgramFiles(x86)},
-        'C:\Freescale',
-        'C:\NXP'
-    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
-
-    $installs = @()
-    foreach ($root in $roots) {
-        if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
-        $candidates = @()
-        try {
-            $candidates = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction Stop |
-                Where-Object { $_.Name -match '(?i)CodeWarrior|Freescale|NXP' })
-        } catch {
-            Write-Warning ('Cannot list directory ' + $root + ': ' + $_.Exception.Message)
-        }
-        foreach ($dir in $candidates) {
-            $installs += [pscustomobject]@{
-                Path = $dir.FullName
-                Note = 'Candidate only; tools and device support not verified'
-            }
-        }
-    }
-
-    [pscustomobject]@{
-        Timestamp = (Get-Date).ToString('o')
-        Host = $env:COMPUTERNAME
-        OperatingSystem = [Environment]::OSVersion.VersionString
-        ProbeCandidates = @($deviceInfo)
-        CodeWarriorCandidates = @($installs)
-        TargetContacted = $false
-        TargetModified = $false
-    }
+    } catch {$issues.Add("Runtime discovery failed for $root : "+$_.Exception.Message)}
 }
-
-$inventory = Get-HostInventory
-if ($Json) {
-    $inventory | ConvertTo-Json -Depth 6
-} else {
+$inventory = [pscustomobject]@{
+    Timestamp=(Get-Date).ToString('o')
+    Host=$env:COMPUTERNAME
+    OperatingSystem=[Environment]::OSVersion.VersionString
+    ProbeCandidates=@($devices)
+    CodeWarriorCandidates=@($locations | Sort-Object Path -Unique)
+    Warnings=@($issues.ToArray())
+    TargetContacted=$false
+    TargetModified=$false
+}
+if ($Json) {$inventory | ConvertTo-Json -Depth 6}
+else {
     Write-Host 'P&E / CodeWarrior offline host inventory (no target operations)'
-    Write-Host ('Host: ' + $inventory.Host)
-    Write-Host ('Time: ' + $inventory.Timestamp)
-    Write-Host ''
-    Write-Host 'Probe candidates:'
-    if ($inventory.ProbeCandidates.Count -eq 0) { Write-Host '  None discovered in currently enumerated PnP devices.' }
-    else { $inventory.ProbeCandidates | Format-Table Name, Status, Manufacturer, PnpDeviceId -AutoSize | Out-Host }
-    Write-Host 'CodeWarrior installation candidates:'
-    if ($inventory.CodeWarriorCandidates.Count -eq 0) { Write-Host '  None found in common installation roots.' }
-    else { $inventory.CodeWarriorCandidates | Format-Table Path, Note -AutoSize | Out-Host }
-    Write-Host ''
-    Write-Host 'No debugger launched and no target operations performed.'
+    $inventory | Select-Object Host,Timestamp,OperatingSystem,TargetContacted,TargetModified | Format-List | Out-Host
+    if ($inventory.ProbeCandidates.Count){$inventory.ProbeCandidates | Format-Table -AutoSize | Out-Host}
+    else {Write-Host 'No P&E candidate devices discovered.'}
+    if ($inventory.CodeWarriorCandidates.Count){$inventory.CodeWarriorCandidates | Format-Table -AutoSize | Out-Host}
+    else {Write-Host 'No debugger executables discovered; use -AdditionalRoot for portable copies.'}
+    foreach ($issue in $inventory.Warnings){Write-Warning $issue}
 }
