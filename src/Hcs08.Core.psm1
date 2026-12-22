@@ -67,7 +67,9 @@ function Read-Qg8Image([string]$Path) {
         $seen = New-Object bool[] $script:FlashSize
         $written=0; $records=0; $header=$false; $countSeen=$false; $terminated=$false
         $dataType = ''
-        foreach ($raw in [IO.File]::ReadLines($Path)) {
+        # Read eagerly after the size guard. Windows PowerShell may retain a
+        # lazy iterator's file handle on a rejected record.
+        foreach ($raw in [IO.File]::ReadAllLines($Path)) {
             $line = $raw.Trim()
             if (!$line) { continue }
             if ($terminated) { throw 'Record following termination.' }
